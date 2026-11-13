@@ -1,0 +1,116 @@
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+
+export async function mcpServer({ oauth = false, registration = true, tokenError = false } = {}) {
+  const calls = [];
+  const requests = [];
+  const registrations = [];
+  const grants = new Map();
+  let issued = 0;
+  let refreshed = 0;
+  let currentRefresh;
+  let base;
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, base);
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = Buffer.concat(chunks).toString();
+      const json = (status, value) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(value));
+      };
+      if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
+        return json(200, { resource: `${base}/mcp`, authorization_servers: [base], scopes_supported: ["read"] });
+      }
+      if (url.pathname === "/.well-known/oauth-authorization-server") {
+        return json(200, { issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`,
+          ...(registration ? { registration_endpoint: `${base}/register` } : {}), response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"], token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
+          code_challenge_methods_supported: ["S256"], authorization_response_iss_parameter_supported: true });
+      }
+      if (url.pathname === "/register") {
+        const metadata = JSON.parse(body);
+        registrations.push(metadata);
+        return json(201, { ...metadata, client_id: `client-${registrations.length}` });
+      }
+      if (url.pathname === "/authorize") {
+        const code = `code-${grants.size + 1}`;
+        grants.set(code, Object.fromEntries(url.searchParams));
+        const redirect = new URL(url.searchParams.get("redirect_uri"));
+        redirect.searchParams.set("state", url.searchParams.get("state"));
+        redirect.searchParams.set("code", code);
+        redirect.searchParams.set("iss", base);
+        res.writeHead(302, { location: redirect.href });
+        return res.end();
+      }
+      if (url.pathname === "/token") {
+        if (tokenError) return json(400, { error: "invalid_grant", error_description: "SECRET_SERVER_BODY_MUST_NOT_PRINT" });
+        const params = new URLSearchParams(body);
+        if (params.get("grant_type") === "authorization_code") {
+          const grant = grants.get(params.get("code"));
+          const challenge = createHash("sha256").update(params.get("code_verifier") ?? "").digest("base64url");
+          if (!grant || challenge !== grant.code_challenge || params.get("redirect_uri") !== grant.redirect_uri)
+            return json(400, { error: "invalid_grant" });
+        } else if (params.get("grant_type") === "refresh_token") {
+          if (params.get("refresh_token") !== currentRefresh) return json(400, { error: "invalid_grant" });
+          refreshed++;
+        } else return json(400, { error: "unsupported_grant_type" });
+        issued++;
+        currentRefresh = `SECRET_REFRESH_${issued}`;
+        return json(200, { access_token: `SECRET_ACCESS_${issued}`, token_type: "Bearer", expires_in: 3600,
+          refresh_token: currentRefresh, scope: "read" });
+      }
+      if (!["/mcp", "/second", "/static", "/broken", "/disconnect"].includes(url.pathname)) return json(404, {});
+      if (req.method === "GET") { res.writeHead(405); return res.end(); }
+      if (req.method === "DELETE") { res.writeHead(204); return res.end(); }
+      const message = JSON.parse(body);
+      requests.push({ path: url.pathname, message, authorization: req.headers.authorization });
+      if (url.pathname === "/static" && req.headers.authorization !== "Bearer SECRET_API_KEY")
+        return json(401, { error: "SECRET_SERVER_BODY_MUST_NOT_PRINT" });
+      if (oauth && req.headers.authorization !== `Bearer SECRET_ACCESS_${issued}`) {
+        res.setHeader("WWW-Authenticate", `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="read"`);
+        return json(401, {});
+      }
+      if (message.id === undefined) { res.writeHead(202); return res.end(); }
+      const reply = (result) => json(200, { jsonrpc: "2.0", id: message.id, result });
+      if (message.method === "initialize") return reply({ protocolVersion: message.params.protocolVersion,
+        capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } });
+      if (message.method === "tools/list") return reply({ tools: [
+        { name: "echo", description: "Echo a fictional value", inputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+          outputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] } },
+        { name: "fail", inputSchema: { type: "object" } },
+        { name: "wait", inputSchema: { type: "object" } },
+      ] });
+      if (message.method === "tools/call") {
+        calls.push(message.params);
+        if (url.pathname === "/disconnect") return req.socket.destroy();
+        if (message.params.name === "wait") return;
+        if (message.params.name === "fail") return reply({ content: [{ type: "text", text: "A fictional tool failure" }], isError: true });
+        if (url.pathname === "/broken") return json(500, { secret: "SECRET_SERVER_BODY_MUST_NOT_PRINT" });
+        if (message.params.arguments?.value === "progress") {
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: {
+            progressToken: message.params._meta.progressToken, progress: 1, total: 2, message: "Half complete" } })}\n\n`);
+          return res.end(`data: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {
+            content: [{ type: "text", text: "finished" }], structuredContent: message.params.arguments } })}\n\n`);
+        }
+        return reply({ content: [{ type: "text", text: JSON.stringify(message.params.arguments) }], structuredContent: message.params.arguments });
+      }
+      if (message.method === "ping") return reply({});
+      return json(400, { error: "unsupported" });
+    } catch { res.writeHead(500); res.end(); }
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    base, url: `${base}/mcp`, calls, requests, registrations,
+    get refreshed() { return refreshed; },
+    get issued() { return issued; },
+    async authorize(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Fixture browser approval failed");
+    },
+    async close() { server.closeAllConnections(); await new Promise((done) => server.close(done)); },
+  };
+}
