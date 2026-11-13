@@ -40,11 +40,26 @@ export function validateEntry(name, entry) {
     if (entry.args !== undefined || entry.env !== undefined || entry.cwd !== undefined)
       throw new McpPluginError("invalid_config", `Server ${name}: args, env, and cwd apply only to stdio.`);
     if (entry.oauth !== undefined) {
-      const fields = new Set(["clientId", "clientSecret", "callbackPort", "callbackUrl", "scope", "clientName", "clientRegistration", "authServerMetadataUrl"]);
+      const machine = entry.oauth.grantType === "client_credentials";
+      if (entry.oauth.grantType !== undefined && !["authorization_code", "client_credentials"].includes(entry.oauth.grantType))
+        throw new McpPluginError("invalid_config", `Server ${name} has an unsupported OAuth grant type.`);
+      const fields = new Set(machine ? ["grantType", "tokenUrl", "tokenAuthMethod", "clientId", "clientSecret", "scope"] :
+        ["grantType", "clientId", "clientSecret", "callbackPort", "callbackUrl", "scope", "clientName", "clientRegistration", "authServerMetadataUrl"]);
       if (Object.keys(entry.oauth).some((key) => !fields.has(key)))
         throw new McpPluginError("invalid_config", `Server ${name} has unsupported OAuth settings.`);
       if (hasAuthorization(entry.headers))
         throw new McpPluginError("auth_conflict", `Server ${name}: OAuth and an Authorization header cannot be combined.`);
+      if (machine) {
+        let token;
+        try { token = new URL(entry.oauth.tokenUrl); } catch {}
+        if (!token || token.username || token.password || token.hash ||
+          !(token.protocol === "https:" || (token.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(token.hostname))))
+          throw new McpPluginError("invalid_config", `Server ${name} requires an HTTPS tokenUrl, or HTTP on loopback, without URL credentials or fragments.`);
+        if (entry.oauth.clientId !== undefined && !entry.oauth.clientId.trim())
+          throw new McpPluginError("invalid_config", `Server ${name} requires a nonempty OAuth client ID.`);
+        if (entry.oauth.tokenAuthMethod !== undefined && !["client_secret_basic", "client_secret_post"].includes(entry.oauth.tokenAuthMethod))
+          throw new McpPluginError("invalid_config", `Server ${name} has an unsupported token authentication method.`);
+      }
     }
     try { new Headers(entry.headers); } catch {
       throw new McpPluginError("invalid_config", `Server ${name} has invalid HTTP headers.`);

@@ -5,10 +5,11 @@ import {
 } from "@earendil-works/pi-mcp";
 import { createMcpAuthProvider, McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { credentialStore, oauthSettings } from "./auth.mjs";
+import { createClientCredentialsAuth } from "./client-credentials.mjs";
 import { hasAuthorization, locations, McpPluginError, readConfig, resolvedEntry } from "./files.mjs";
 
 export function connectionError(name, error, phase = "Connection") {
-  if (error instanceof McpPluginError) return error;
+  if (error instanceof McpPluginError) return new McpPluginError(error.code, `Server ${name}: ${error.message}`);
   if (error instanceof McpOAuthAuthorizationRequiredError)
     return new McpPluginError("authentication_required", `Server ${name} requires authorization. Run manage.mjs login ${name}, then restart the daemon.`);
   if (error instanceof McpHttpError && [401, 403].includes(error.status))
@@ -51,7 +52,9 @@ export class Connection {
         throw new McpPluginError("auth_conflict", `Server ${this.name}: remove explicit authentication headers before using OAuth.`);
       const headers = new Headers(config.headers);
       for (const [key, value] of Object.entries(this.privateData.headers ?? {})) headers.set(key, value);
-      if (!this.staticAuth) {
+      if (config.oauth?.grantType === "client_credentials") {
+        this.auth = createClientCredentialsAuth(config.oauth, this.store);
+      } else if (!this.staticAuth) {
         const expected = config.oauth?.clientId;
         const store = { save: (state) => this.store.save(state),
           withRefreshLock: (fn) => this.store.withRefreshLock(fn), load: async () => {

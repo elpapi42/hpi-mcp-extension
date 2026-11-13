@@ -33,8 +33,10 @@ test("an installed native extension exposes only codemode and streams its nested
   const old = process.env.XDG_DATA_HOME;
   process.env.XDG_DATA_HOME = join(cwd, "private");
   t.after(() => { if (old === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = old; });
-  const server = await mcpServer(); t.after(() => server.close());
+  const server = await mcpServer({ oauth: true, clientCredentials: true }); t.after(() => server.close());
   const folder = await install(cwd, server.url);
+  await writeFile(join(cwd, ".pid", "mcp.json"), JSON.stringify({ mcpServers: { test: { url: server.url,
+    oauth: { grantType: "client_credentials", tokenUrl: `${server.base}/token`, clientId: "fixture-client", clientSecret: "SECRET_CLIENT" } } } }));
   const models = createModels();
   const faux = fauxProvider(); models.setProvider(faux.provider);
   let offered;

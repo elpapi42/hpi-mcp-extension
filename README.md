@@ -42,6 +42,34 @@ node .pid/extensions/mcp/manage.mjs add service https://example.com/mcp --header
 
 Enter the complete value, including `Bearer ` when required. Other header names, such as `X-API-Key`, also work. Explicit authentication headers disable managed OAuth. Invalid static credentials fail without switching authentication methods.
 
+### Application credentials
+
+The same CLI supports the OAuth `client_credentials` grant for app and service identities. It works with any compatible token server, without provider-specific scripts. To switch an existing Linear connection to your registered app:
+
+```bash
+node .pid/extensions/mcp/manage.mjs login linear \
+  --grant client_credentials \
+  --token-url https://api.linear.app/oauth/token \
+  --scope read,write,app:mentionable,app:assignable
+pid daemon restart
+```
+
+The command asks for the client ID if it is missing and requests the client secret through hidden input. It tests MCP access before replacing the saved authentication. The public configuration holds the client ID, token endpoint, and requested scopes. The client secret and access token stay in private credential storage. An explicit switch with `--grant client_credentials` replaces previous static authentication headers and browser OAuth state after successful setup. A failed or canceled authentication preserves the previous local configuration and credentials.
+
+`add` accepts the same authentication flags:
+
+```bash
+node .pid/extensions/mcp/manage.mjs add service https://example.com/mcp \
+  --grant client_credentials --token-url https://auth.example.com/token \
+  --scope "read write"
+```
+
+The token endpoint belongs to the issuer of your application credentials and can differ from the MCP server. It must use HTTPS, except on loopback. Token requests never follow redirects. The default token authentication is HTTP Basic (`client_secret_basic`). Use `--token-auth-method client_secret_post` if the issuer requires credentials in the form body. Scope strings are sent as supplied because providers use different formats.
+
+The runtime obtains a new token before a request if the current token is near expiry or expired. It also replaces a token rejected with HTTP 401. Renewals are serialized across processes, and failed renewal blocks the MCP request. Tokens without `expires_in` are reused until rejected. No background timer or browser is needed. Renewal does not require a daemon restart. Editing authentication settings or switching modes still requires a restart. Changing the configured client ID, issuer, scopes, or token authentication method requires `login` again unless an explicit client secret is supplied through file configuration.
+
+For Linear, enable client credentials in the app settings and keep scope sets consistent between services using the same app installation. Scope or grant changes can replace other installation credentials. See [Linear's client-credentials documentation](https://linear.app/developers/oauth-2-0-authentication#client-credentials-tokens).
+
 For a local stdio server:
 
 ```bash
@@ -61,7 +89,7 @@ node .pid/extensions/mcp/manage.mjs remove linear
 pid daemon restart
 ```
 
-`login` performs browser authorization for an existing HTTP server. A canceled login preserves the current credentials. Normal token refresh does not need `login`.
+`login` authorizes an existing HTTP server using its configured grant, with browser OAuth as the default. It accepts `--grant`, `--token-url`, `--token-auth-method`, `--client-id`, `--callback-url`, and `--scope`. A canceled login preserves the current credentials. Normal token renewal does not need `login`.
 
 `remove` deletes the configuration and local credentials, including credentials saved for previous URLs under that exact server name. It is idempotent. It does not revoke authorization at the provider. Existing connections can retain credentials until restart.
 
@@ -86,6 +114,8 @@ The script is optional. Edit `<workspace>/.pid/mcp.json` directly:
 An absent file selects no servers. An empty `mcpServers` object is valid. Every configured server loads. Invalid configuration or failed discovery fails that harness's startup with a server-specific error. The daemon never opens a browser.
 
 HTTP entries accept `url`, optional `headers`, `oauth`, `timeout` in seconds, and `description`. Stdio entries accept `command`, `args`, `env`, `cwd`, `timeout`, and `description`. OAuth settings include `clientId`, `clientSecret`, `callbackUrl`, `callbackPort`, `scope`, `clientName`, `clientRegistration` (`auto` or `dcr`), and an explicit trusted `authServerMetadataUrl`. The default request timeout is 30 seconds. `${NAME}` references work in headers, commands, arguments, environment values, cwd, and OAuth client secrets. Missing variables fail explicitly.
+
+For client credentials, `oauth` instead accepts `grantType: "client_credentials"`, `tokenUrl`, `clientId`, optional `clientSecret`, `scope`, and `tokenAuthMethod`. The daemon can request the first token directly when `clientSecret` is supplied through configuration. Without it, the private credentials saved by `login` must match the configured authentication settings. No browser OAuth callback settings apply to this grant.
 
 Literal secrets in manually edited configuration stay in that file. Use environment references or the script's hidden header input instead. Script-written configuration has mode `0600`.
 
@@ -114,4 +144,4 @@ npm --prefix extensions/mcp ci --ignore-scripts
 npm run test:mcp
 ```
 
-Tests use local fictional HTTP/OAuth and stdio servers. They cover configuration and credential boundaries, automatic and pre-registered OAuth clients, PKCE, rotating refresh tokens across processes, real terminal login and hidden secret input, real codemode execution and streamed nested activity, and crash recovery without repeating an interrupted external call. They do not authorize real provider accounts.
+Tests use local fictional HTTP/OAuth and stdio servers. They cover configuration and credential boundaries, automatic and pre-registered OAuth clients, PKCE, rotating refresh tokens and client-credentials renewal across processes, real terminal login and hidden secret input, real codemode execution and streamed nested activity, and crash recovery without repeating an interrupted external call. They do not authorize real provider accounts.

@@ -1,11 +1,17 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
-export async function mcpServer({ oauth = false, registration = true, tokenError = false } = {}) {
+export async function mcpServer({ oauth = false, registration = true, tokenError = false, clientCredentials = false,
+  clientId = "fixture-client", clientSecret = "SECRET_CLIENT", tokenLifetime = 3600, tokenRedirect, tokenData, tokenDelay = 0 } = {}) {
   const calls = [];
   const requests = [];
   const registrations = [];
   const grants = new Map();
+  const tokenRequests = [];
+  const rejected = new Set();
+  let tokenFailure = tokenError;
+  let pendingTokens = 0;
+  let maxPendingTokens = 0;
   let issued = 0;
   let refreshed = 0;
   let currentRefresh;
@@ -45,9 +51,27 @@ export async function mcpServer({ oauth = false, registration = true, tokenError
         return res.end();
       }
       if (url.pathname === "/token") {
-        if (tokenError) return json(400, { error: "invalid_grant", error_description: "SECRET_SERVER_BODY_MUST_NOT_PRINT" });
+        pendingTokens++;
+        maxPendingTokens = Math.max(maxPendingTokens, pendingTokens);
+        res.once("finish", () => { pendingTokens--; });
+        if (tokenDelay) await new Promise((done) => setTimeout(done, tokenDelay));
         const params = new URLSearchParams(body);
-        if (params.get("grant_type") === "authorization_code") {
+        tokenRequests.push({ params: Object.fromEntries(params), authorization: req.headers.authorization });
+        if (tokenRedirect) { res.writeHead(307, { location: tokenRedirect }); return res.end(); }
+        if (tokenFailure) return json(400, { error: "invalid_grant", error_description: "SECRET_SERVER_BODY_MUST_NOT_PRINT" });
+        if (tokenData !== undefined) return json(200, tokenData);
+        const machine = params.get("grant_type") === "client_credentials";
+        if (machine) {
+          if (!clientCredentials) return json(400, { error: "unsupported_grant_type" });
+          let id = params.get("client_id");
+          let secret = params.get("client_secret");
+          if (req.headers.authorization?.startsWith("Basic ")) {
+            const [encodedId, encodedSecret] = Buffer.from(req.headers.authorization.slice(6), "base64").toString().split(":");
+            const decode = (value) => decodeURIComponent(value.replace(/\+/g, " "));
+            id = decode(encodedId); secret = decode(encodedSecret);
+          }
+          if (id !== clientId || secret !== clientSecret) return json(401, { error: "invalid_client" });
+        } else if (params.get("grant_type") === "authorization_code") {
           const grant = grants.get(params.get("code"));
           const challenge = createHash("sha256").update(params.get("code_verifier") ?? "").digest("base64url");
           if (!grant || challenge !== grant.code_challenge || params.get("redirect_uri") !== grant.redirect_uri)
@@ -58,8 +82,9 @@ export async function mcpServer({ oauth = false, registration = true, tokenError
         } else return json(400, { error: "unsupported_grant_type" });
         issued++;
         currentRefresh = `SECRET_REFRESH_${issued}`;
-        return json(200, { access_token: `SECRET_ACCESS_${issued}`, token_type: "Bearer", expires_in: 3600,
-          refresh_token: currentRefresh, scope: "read" });
+        return json(200, { access_token: `SECRET_ACCESS_${issued}`, token_type: "Bearer",
+          ...(tokenLifetime === null ? {} : { expires_in: tokenLifetime }),
+          ...(!machine ? { refresh_token: currentRefresh } : {}), scope: params.get("scope") ?? "read" });
       }
       if (!["/mcp", "/second", "/static", "/broken", "/disconnect"].includes(url.pathname)) return json(404, {});
       if (req.method === "GET") { res.writeHead(405); return res.end(); }
@@ -68,7 +93,7 @@ export async function mcpServer({ oauth = false, registration = true, tokenError
       requests.push({ path: url.pathname, message, authorization: req.headers.authorization });
       if (url.pathname === "/static" && req.headers.authorization !== "Bearer SECRET_API_KEY")
         return json(401, { error: "SECRET_SERVER_BODY_MUST_NOT_PRINT" });
-      if (oauth && req.headers.authorization !== `Bearer SECRET_ACCESS_${issued}`) {
+      if (oauth && (req.headers.authorization !== `Bearer SECRET_ACCESS_${issued}` || rejected.has(req.headers.authorization))) {
         res.setHeader("WWW-Authenticate", `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="read"`);
         return json(401, {});
       }
@@ -104,9 +129,12 @@ export async function mcpServer({ oauth = false, registration = true, tokenError
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   base = `http://127.0.0.1:${server.address().port}`;
   return {
-    base, url: `${base}/mcp`, calls, requests, registrations,
+    base, url: `${base}/mcp`, calls, requests, registrations, tokenRequests,
+    invalidateToken() { rejected.add(`Bearer SECRET_ACCESS_${issued}`); },
+    failTokens(value = true) { tokenFailure = value; },
     get refreshed() { return refreshed; },
     get issued() { return issued; },
+    get concurrentTokenRequests() { return maxPendingTokens; },
     async authorize(url) {
       const response = await fetch(url);
       if (!response.ok) throw new Error("Fixture browser approval failed");

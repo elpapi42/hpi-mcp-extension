@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import {
   completeMcpSignIn, discoverOAuthServerInfo, listenForLoopbackSignIn,
-  MemoryOAuthStateStore, McpRefreshLockBusyError, startMcpSignIn, waitForLoopbackSignIn,
+  McpRefreshLockBusyError, startMcpSignIn, waitForLoopbackSignIn,
 } from "@earendil-works/pi-mcp/oauth";
 import { atomicJson, McpPluginError, privateDirectory, readPrivate, withLock } from "./files.mjs";
 
@@ -51,9 +51,14 @@ export function oauthSettings(config, privateData = {}) {
 }
 
 export function stagingStore(data = {}) {
-  const memory = new MemoryOAuthStateStore();
-  if (data.oauth) memory.save(structuredClone(data.oauth));
-  return Object.assign(memory, { withRefreshLock: async (fn) => fn() });
+  let value = structuredClone(data);
+  return {
+    load: async () => structuredClone(value.oauth),
+    save: async (oauth) => { value = { ...value, oauth: structuredClone(oauth) }; },
+    read: async () => structuredClone(value),
+    write: async (next) => { value = structuredClone(next); },
+    withRefreshLock: async (fn) => fn(),
+  };
 }
 
 export async function signIn({ config, store, privateData, challenge, ui, signal }) {
