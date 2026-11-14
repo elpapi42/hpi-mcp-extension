@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
-export async function mcpServer({ oauth = false, registration = true, tokenError = false, clientCredentials = false,
+export async function mcpServer({ instructions, oauth = false, registration = true, tokenError = false, clientCredentials = false,
   clientId = "fixture-client", clientSecret = "SECRET_CLIENT", tokenLifetime = 3600, tokenRedirect, tokenData, tokenDelay = 0 } = {}) {
   const calls = [];
   const requests = [];
@@ -100,7 +100,7 @@ export async function mcpServer({ oauth = false, registration = true, tokenError
       if (message.id === undefined) { res.writeHead(202); return res.end(); }
       const reply = (result) => json(200, { jsonrpc: "2.0", id: message.id, result });
       if (message.method === "initialize") return reply({ protocolVersion: message.params.protocolVersion,
-        capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } });
+        capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" }, ...(instructions ? { instructions } : {}) });
       if (message.method === "tools/list") return reply({ tools: [
         { name: "echo", description: "Echo a fictional value", inputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
           outputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] } },

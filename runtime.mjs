@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import {
-  createMcpToolName, limitMcpContent, McpClient, McpHttpError,
+  createMcpToolName, limitMcpContent, McpClient, McpHttpError, mcpNamespace,
   normalizeMcpInputSchema, StdioTransport, StreamableHttpTransport, toLlmContent,
 } from "@earendil-works/pi-mcp";
 import { createMcpAuthProvider, McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
@@ -97,11 +97,24 @@ export class Connection {
   }
 }
 
+/** The `mcp` prompt section: each server's name, tool prefix, tool count, and description. */
+export function serversSection(servers) {
+  if (servers.length === 0) return undefined;
+  const lines = servers.map((server) =>
+    `- \`${server.name}\` (\`${server.prefix}\`, ${server.tools} ${server.tools === 1 ? "tool" : "tools"}): ${server.description}`);
+  return [
+    "These MCP servers are connected. Their tools are not listed in the codemode section; each tool's name starts with its server's prefix.",
+    lines.join("\n"),
+    "Before using a server, read its guidance and tool list with `describeNamespace(\"<server>\")`. Find tools with `searchTools(\"<words>\", { namespace: \"<server>\" })`, and check a tool's parameters with `describeTool(\"<name>\")` before calling it.",
+  ].join("\n\n");
+}
+
 export async function createExtension({ cwd, signals = false }) {
   const paths = await locations(cwd);
   const { mcpServers } = await readConfig(paths.config);
   const connections = [];
   const tools = [];
+  const servers = [];
   const names = new Set();
   const close = async () => { await Promise.allSettled(connections.map((connection) => connection.close())); };
   try {
@@ -112,11 +125,13 @@ export async function createExtension({ cwd, signals = false }) {
         const privateData = store ? await store.read() : {};
         const connection = new Connection({ name, kind, config, cwd: paths.cwd, store, privateData });
         connections.push(connection);
+        const first = tools.length;
         for (const source of await connection.tools()) {
           const toolName = createMcpToolName(name, source.name, (candidate) => names.has(candidate));
           names.add(toolName);
+          // Deferred: the codemode section leaves MCP tools out; scripts still call them and searchTools() finds them.
           tools.push({ name: toolName, description: source.description ?? source.name,
-            parameters: normalizeMcpInputSchema(source.inputSchema), callers: ["tools"], replay: "unsafe",
+            parameters: normalizeMcpInputSchema(source.inputSchema), callers: ["tools"], replay: "unsafe", deferred: true,
             structuredOutputSchema: source.outputSchema ?? {},
             async execute(args, api, context) {
               let result;
@@ -130,6 +145,11 @@ export async function createExtension({ cwd, signals = false }) {
             },
           });
         }
+        const info = connection.client?.serverInfo;
+        const configured = typeof mcpServers[name].description === "string" ? mcpServers[name].description.trim() : "";
+        const instructions = connection.client?.instructions?.trim();
+        servers.push({ name, prefix: `${mcpNamespace(name)}__`, tools: tools.length - first,
+          description: configured || info?.title || info?.name || name, ...(instructions ? { instructions } : {}) });
       } catch (error) { throw connectionError(name, error, "Tool discovery"); }
     }
   } catch (error) { await close(); throw error; }
@@ -138,5 +158,9 @@ export async function createExtension({ cwd, signals = false }) {
     process.once("SIGTERM", shutdown);
     process.once("SIGINT", shutdown);
   }
-  return { extension: { name: "mcp", tools }, close };
+  const section = serversSection(servers);
+  // Codemode namespaces, one per server, carrying the server's own instructions for describeNamespace() and searchTools().
+  const namespaces = servers.map(({ name, prefix, description, instructions }) =>
+    ({ name, prefix, description, ...(instructions ? { instructions } : {}) }));
+  return { extension: { name: "mcp", tools, sections: section ? [{ key: "mcp", render: () => section }] : [] }, namespaces, close };
 }

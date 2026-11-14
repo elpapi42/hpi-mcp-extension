@@ -1,6 +1,6 @@
 # MCP extension
 
-A standalone Pi Durable extension named `mcp`, backed by `@earendil-works/pi-mcp` 1.5.2. Every tool has `callers: ["tools"]` and `replay: "unsafe"`. Enable codemode in conversations that use MCP tools. PID has no dependency on this package and no MCP-specific SDK, CLI, or lifecycle API.
+A standalone Pi Durable extension named `mcp`, backed by `@earendil-works/pi-mcp` 1.5.2. Every tool has `callers: ["tools"]`, `replay: "unsafe"`, and `deferred: true`. Enable codemode in conversations that use MCP tools. PID has no dependency on this package and no MCP-specific SDK, CLI, or lifecycle API.
 
 ## Installation
 
@@ -126,6 +126,25 @@ ${XDG_DATA_HOME:-~/.local/share}/pid-mcp/<canonical-workspace-sha256>/<name>-<en
 ```
 
 Directories have mode `0700` and credential files have mode `0600`. Atomic writes and file locks protect updates. Refresh locks coordinate the daemon and management script. Credentials are bound to the exact resolved server URL. Moving the workspace or changing the endpoint requires new authorization. Back up credential storage separately from PID state.
+
+## Prompt section and codemode namespaces
+
+The extension adds an `mcp` prompt section with one line per server: its name, tool prefix (`mcp__<name>__`, with `-` written as `_`), tool count, and `description`. Without a `description`, the line shows the server's reported title or name. Write descriptions for the model: what the server reaches, as whom, and its main tools.
+
+MCP tools are deferred, so codemode's own section leaves them out and lists only the other tools, such as `read` and `bash`. Scripts still call MCP tools, and `searchTools()`, `describeTool()`, and `ALL_TOOLS` still find them.
+
+The entry point also exports `namespaces`: one codemode namespace per server, with its prefix, description, and the instructions the server sends when it connects. Pass them to codemode so that `describeNamespace("<name>")` returns a server's instructions and tool list, `searchTools(query, { namespace })` searches one server, and plain searches also match server descriptions and instructions:
+
+```js
+// <workspace>/.pid/extensions/codemode/index.mjs
+import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
+import { CodemodeSandbox } from "@earendil-works/pi-codemode";
+import { namespaces } from "../mcp/index.mjs";
+
+export default createCodemodeExtension({ sandbox: new CodemodeSandbox(), namespaces });
+```
+
+PID imports each extension entry once per process, so this import shares the MCP extension's connections.
 
 ## Runtime and recovery
 
