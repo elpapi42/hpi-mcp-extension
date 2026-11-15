@@ -17,7 +17,7 @@ const cli = fileURLToPath(new URL("../manage.mjs", import.meta.url));
 const stdio = fileURLToPath(new URL("./fixtures/stdio.mjs", import.meta.url));
 
 async function project(t) {
-  const root = await mkdtemp(join(tmpdir(), "pid-mcp-test-"));
+  const root = await mkdtemp(join(tmpdir(), "hpi-mcp-test-"));
   const before = process.env.XDG_DATA_HOME;
   process.env.XDG_DATA_HOME = join(root, "private");
   t.after(async () => {

@@ -19,7 +19,7 @@ const ui = { clientId: async () => "fixture-client", clientSecret: async () => "
   authorize: () => assert.fail("Client credentials must not open a browser") };
 
 async function fixture(t, options = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "pid-mcp-client-credentials-"));
+  const directory = await mkdtemp(join(tmpdir(), "hpi-mcp-client-credentials-"));
   const previous = process.env.XDG_DATA_HOME;
   process.env.XDG_DATA_HOME = join(directory, "private");
   const cwd = join(directory, "workspace"); await mkdir(cwd);

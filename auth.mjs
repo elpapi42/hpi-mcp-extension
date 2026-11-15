@@ -88,7 +88,7 @@ export async function signIn({ config, store, privateData, challenge, ui, signal
   const active = AbortSignal.any([timeout, ...(signal ? [signal] : [])]);
   let response;
   try {
-    const options = { serverUrl: config.url, settings, store, clientName: "PID MCP", redirectUrl, challenge, signal: active };
+    const options = { serverUrl: config.url, settings, store, clientName: "Headless Pi MCP", redirectUrl, challenge, signal: active };
     const started = await startMcpSignIn(options);
     if (started.kind === "redirect") {
       // Install the callback waiter before opening the browser: a fast callback must not be lost.

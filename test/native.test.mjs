@@ -13,29 +13,29 @@ import { Activities } from "../../../packages/sdk/dist/daemon/activities.js";
 import { mcpServer } from "./fixtures/http.mjs";
 
 async function install(cwd, url) {
-  const folder = join(cwd, ".pid", "extensions", "mcp");
+  const folder = join(cwd, ".hpi", "extensions", "mcp");
   const source = fileURLToPath(new URL("../", import.meta.url));
   await cp(source, folder, { recursive: true, filter: (path) => !path.includes("node_modules") && !path.includes("/test") });
   await symlink(join(source, "node_modules"), join(folder, "node_modules"));
-  const codemode = join(cwd, ".pid", "extensions", "codemode");
+  const codemode = join(cwd, ".hpi", "extensions", "codemode");
   await mkdir(codemode, { recursive: true });
   await writeFile(join(codemode, "index.mjs"), `
     import {createCodemodeExtension} from '@earendil-works/pi-durable/codemode';
     import {CodemodeSandbox} from '@earendil-works/pi-codemode';
     export default createCodemodeExtension({sandbox:new CodemodeSandbox()});`);
-  await writeFile(join(cwd, ".pid", "mcp.json"), JSON.stringify({ mcpServers: { test: { url } } }));
+  await writeFile(join(cwd, ".hpi", "mcp.json"), JSON.stringify({ mcpServers: { test: { url } } }));
   return folder;
 }
 
-test("an installed native extension exposes only codemode and streams its nested MCP call through PID", { timeout: 20000 }, async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), "pid-mcp-native-"));
+test("an installed native extension exposes only codemode and streams its nested MCP call through Headless Pi", { timeout: 20000 }, async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "hpi-mcp-native-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const old = process.env.XDG_DATA_HOME;
   process.env.XDG_DATA_HOME = join(cwd, "private");
   t.after(() => { if (old === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = old; });
   const server = await mcpServer({ oauth: true, clientCredentials: true }); t.after(() => server.close());
   const folder = await install(cwd, server.url);
-  await writeFile(join(cwd, ".pid", "mcp.json"), JSON.stringify({ mcpServers: { test: { url: server.url,
+  await writeFile(join(cwd, ".hpi", "mcp.json"), JSON.stringify({ mcpServers: { test: { url: server.url,
     oauth: { grantType: "client_credentials", tokenUrl: `${server.base}/token`, clientId: "fixture-client", clientSecret: "SECRET_CLIENT" } } } }));
   const models = createModels();
   const faux = fauxProvider(); models.setProvider(faux.provider);
@@ -83,7 +83,7 @@ test("an installed native extension exposes only codemode and streams its nested
 });
 
 test("after a process crash Durable restores registrations before recovery and does not repeat the interrupted MCP call", { timeout: 20000 }, async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), "pid-mcp-crash-"));
+  const cwd = await mkdtemp(join(tmpdir(), "hpi-mcp-crash-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const server = await mcpServer(); t.after(() => server.close());
   await install(cwd, server.url);

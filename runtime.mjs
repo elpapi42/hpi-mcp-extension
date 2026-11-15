@@ -37,7 +37,7 @@ export class Connection {
 
   async open() {
     const { config } = this;
-    const client = new McpClient({ name: "pid-mcp", version: "0.1.0",
+    const client = new McpClient({ name: "hpi-mcp", version: "0.1.0",
       requestTimeoutMs: (config.timeout ?? 30) * 1000,
       roots: [{ uri: pathToFileURL(this.cwd).href, name: "workspace" }] });
     this.client = client;
@@ -63,7 +63,7 @@ export class Connection {
           return changed || (expected && state?.clientInformation && state.clientInformation.client_id !== expected) ? undefined : state;
         } };
         this.auth = createMcpAuthProvider({ serverUrl: config.url, store,
-          settings: () => oauthSettings(config, this.privateData), clientName: "PID MCP",
+          settings: () => oauthSettings(config, this.privateData), clientName: "Headless Pi MCP",
           onChallenge: (challenge) => { this.challenge = challenge; } });
       }
       transport = new StreamableHttpTransport({ url: config.url, headers: Object.fromEntries(headers), authProvider: this.auth });

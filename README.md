@@ -1,25 +1,25 @@
 # MCP extension
 
-A standalone Pi Durable extension named `mcp`, backed by `@earendil-works/pi-mcp` 1.5.2. Every tool has `callers: ["tools"]`, `replay: "unsafe"`, and `deferred: true`. Enable codemode in conversations that use MCP tools. PID has no dependency on this package and no MCP-specific SDK, CLI, or lifecycle API.
+A standalone Pi Durable extension named `mcp`, backed by `@earendil-works/pi-mcp` 1.5.2. Every tool has `callers: ["tools"]`, `replay: "unsafe"`, and `deferred: true`. Enable codemode in conversations that use MCP tools. Headless Pi has no dependency on this package and no MCP-specific SDK, CLI, or lifecycle API.
 
 ## Installation
 
-Copy this folder into `<workspace>/.pid/extensions/mcp` and install its dependencies there:
+Copy this folder into `<workspace>/.hpi/extensions/mcp` and install its dependencies there:
 
 ```bash
-npm --prefix .pid/extensions/mcp ci --omit=dev --ignore-scripts
+npm --prefix .hpi/extensions/mcp ci --omit=dev --ignore-scripts
 ```
 
 The folder must be a real workspace-local copy. Configuration resolves relative to the installed entry point. A symlink to this source folder would select the source folder's parent workspace instead.
 
-If `.pid/config.json` declares `defaultExtensions`, add `"mcp"` to that existing list. Without an explicit list, PID enables all installed extensions by default. Conversations can add or remove the whole `mcp` extension. There are no per-server extension selections.
+If `.hpi/config.json` declares `defaultExtensions`, add `"mcp"` to that existing list. Without an explicit list, Headless Pi enables all installed extensions by default. Conversations can add or remove the whole `mcp` extension. There are no per-server extension selections.
 
 ## Add and authenticate
 
 Run the installed script from any directory:
 
 ```bash
-node /path/to/workspace/.pid/extensions/mcp/manage.mjs add linear https://mcp.linear.app/mcp
+node /path/to/workspace/.hpi/extensions/mcp/manage.mjs add linear https://mcp.linear.app/mcp
 ```
 
 `add` tests the connection, lists tools, and runs browser OAuth if the server requires it. Server names are arbitrary labels, not provider names built into the script. Public servers need no login. A provider without automatic client registration asks for its registered client ID, loopback callback URL, and optional client secret. OAuth requires a terminal. The script opens the browser and also prints the authorization URL. Over SSH, paste the final redirect URL into the hidden prompt if the browser cannot reach the callback. Sign-in expires after five minutes.
@@ -29,7 +29,7 @@ The server entry is saved only after successful connection, authentication, and 
 For a pre-registered public OAuth client:
 
 ```bash
-node .pid/extensions/mcp/manage.mjs add slack https://mcp.slack.com/mcp \
+node .hpi/extensions/mcp/manage.mjs add slack https://mcp.slack.com/mcp \
   --client-id YOUR_REGISTERED_CLIENT_ID \
   --callback-url http://localhost:3118/callback
 ```
@@ -37,7 +37,7 @@ node .pid/extensions/mcp/manage.mjs add slack https://mcp.slack.com/mcp \
 For an API key or another secret header, pass only the header name. The script requests its value through hidden terminal input and stores it outside the project:
 
 ```bash
-node .pid/extensions/mcp/manage.mjs add service https://example.com/mcp --header Authorization
+node .hpi/extensions/mcp/manage.mjs add service https://example.com/mcp --header Authorization
 ```
 
 Enter the complete value, including `Bearer ` when required. Other header names, such as `X-API-Key`, also work. Explicit authentication headers disable managed OAuth. Invalid static credentials fail without switching authentication methods.
@@ -47,11 +47,11 @@ Enter the complete value, including `Bearer ` when required. Other header names,
 The same CLI supports the OAuth `client_credentials` grant for app and service identities. It works with any compatible token server, without provider-specific scripts. To switch an existing Linear connection to your registered app:
 
 ```bash
-node .pid/extensions/mcp/manage.mjs login linear \
+node .hpi/extensions/mcp/manage.mjs login linear \
   --grant client_credentials \
   --token-url https://api.linear.app/oauth/token \
   --scope read,write,app:mentionable,app:assignable
-pid daemon restart
+hpi daemon restart
 ```
 
 The command asks for the client ID if it is missing and requests the client secret through hidden input. It tests MCP access before replacing the saved authentication. The public configuration holds the client ID, token endpoint, and requested scopes. The client secret and access token stay in private credential storage. An explicit switch with `--grant client_credentials` replaces previous static authentication headers and browser OAuth state after successful setup. A failed or canceled authentication preserves the previous local configuration and credentials.
@@ -59,7 +59,7 @@ The command asks for the client ID if it is missing and requests the client secr
 `add` accepts the same authentication flags:
 
 ```bash
-node .pid/extensions/mcp/manage.mjs add service https://example.com/mcp \
+node .hpi/extensions/mcp/manage.mjs add service https://example.com/mcp \
   --grant client_credentials --token-url https://auth.example.com/token \
   --scope "read write"
 ```
@@ -73,7 +73,7 @@ For Linear, enable client credentials in the app settings and keep scope sets co
 For a local stdio server:
 
 ```bash
-node .pid/extensions/mcp/manage.mjs add local-tools \
+node .hpi/extensions/mcp/manage.mjs add local-tools \
   --command /absolute/path/to/server \
   --arg=--workspace --arg=/path/to/workspace
 ```
@@ -83,21 +83,21 @@ Repeat `--arg` for each argument. `--cwd` selects a working directory relative t
 ## Other commands
 
 ```bash
-node .pid/extensions/mcp/manage.mjs list
-node .pid/extensions/mcp/manage.mjs login linear
-node .pid/extensions/mcp/manage.mjs remove linear
-pid daemon restart
+node .hpi/extensions/mcp/manage.mjs list
+node .hpi/extensions/mcp/manage.mjs login linear
+node .hpi/extensions/mcp/manage.mjs remove linear
+hpi daemon restart
 ```
 
 `login` authorizes an existing HTTP server using its configured grant, with browser OAuth as the default. It accepts `--grant`, `--token-url`, `--token-auth-method`, `--client-id`, `--callback-url`, and `--scope`. A canceled login preserves the current credentials. Normal token renewal does not need `login`.
 
 `remove` deletes the configuration and local credentials, including credentials saved for previous URLs under that exact server name. It is idempotent. It does not revoke authorization at the provider. Existing connections can retain credentials until restart.
 
-Every command supports `--json`, `--workspace <path>`, and generated `--help`. `list` reads configuration without connecting and omits headers, arguments, environment values, and URL query parameters. The source script requires `--workspace` when used outside an installed `.pid/extensions/mcp` folder.
+Every command supports `--json`, `--workspace <path>`, and generated `--help`. `list` reads configuration without connecting and omits headers, arguments, environment values, and URL query parameters. The source script requires `--workspace` when used outside an installed `.hpi/extensions/mcp` folder.
 
 ## File configuration
 
-The script is optional. Edit `<workspace>/.pid/mcp.json` directly:
+The script is optional. Edit `<workspace>/.hpi/mcp.json` directly:
 
 ```json
 {
@@ -122,10 +122,10 @@ Literal secrets in manually edited configuration stay in that file. Use environm
 OAuth state, tokens, client secrets entered during setup, and secret headers entered through the script live at:
 
 ```text
-${XDG_DATA_HOME:-~/.local/share}/pid-mcp/<canonical-workspace-sha256>/<name>-<endpoint-sha256>.json
+${XDG_DATA_HOME:-~/.local/share}/hpi-mcp/<canonical-workspace-sha256>/<name>-<endpoint-sha256>.json
 ```
 
-Directories have mode `0700` and credential files have mode `0600`. Atomic writes and file locks protect updates. Refresh locks coordinate the daemon and management script. Credentials are bound to the exact resolved server URL. Moving the workspace or changing the endpoint requires new authorization. Back up credential storage separately from PID state.
+Directories have mode `0700` and credential files have mode `0600`. Atomic writes and file locks protect updates. Refresh locks coordinate the daemon and management script. Credentials are bound to the exact resolved server URL. Moving the workspace or changing the endpoint requires new authorization. Back up credential storage separately from Headless Pi state.
 
 ## Prompt section and codemode namespaces
 
@@ -136,7 +136,7 @@ MCP tools are deferred, so codemode's own section leaves them out and lists only
 The entry point also exports `namespaces`: one codemode namespace per server, with its prefix, description, and the instructions the server sends when it connects. Pass them to codemode so that `describeNamespace("<name>")` returns a server's instructions and tool list, `searchTools(query, { namespace })` searches one server, and plain searches also match server descriptions and instructions:
 
 ```js
-// <workspace>/.pid/extensions/codemode/index.mjs
+// <workspace>/.hpi/extensions/codemode/index.mjs
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { namespaces } from "../mcp/index.mjs";
@@ -144,7 +144,7 @@ import { namespaces } from "../mcp/index.mjs";
 export default createCodemodeExtension({ sandbox: new CodemodeSandbox(), namespaces });
 ```
 
-PID imports each extension entry once per process, so this import shares the MCP extension's connections.
+Headless Pi imports each extension entry once per process, so this import shares the MCP extension's connections.
 
 ## Runtime and recovery
 
@@ -156,7 +156,7 @@ Streamable HTTP, including loopback URLs, and stdio are supported. Legacy SSE-on
 
 ## Validation
 
-From the PID repository:
+From the Headless Pi repository:
 
 ```bash
 npm --prefix extensions/mcp ci --ignore-scripts

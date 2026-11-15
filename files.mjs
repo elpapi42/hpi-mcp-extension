@@ -107,8 +107,8 @@ export async function locations(cwd) {
   const id = createHash("sha256").update(workspace).digest("hex");
   return {
     cwd: workspace,
-    config: join(workspace, ".pid", "mcp.json"),
-    credentials: join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "pid-mcp", id),
+    config: join(workspace, ".hpi", "mcp.json"),
+    credentials: join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "hpi-mcp", id),
   };
 }
 

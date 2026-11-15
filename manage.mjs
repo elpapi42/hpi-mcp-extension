@@ -184,7 +184,7 @@ function authenticationEntry(name, entry, options) {
 
 export async function run(argv = process.argv.slice(2), { ui, signal } = {}) {
   const program = new Command().name("mcp").description("Manage this workspace's standalone MCP extension")
-    .option("--workspace <path>", "workspace containing .pid/mcp.json", installedWorkspace)
+    .option("--workspace <path>", "workspace containing .hpi/mcp.json", installedWorkspace)
     .option("--json", "output JSON").exitOverride();
   program.configureOutput({ writeErr: () => {} });
   const output = (data, message) => {
@@ -220,7 +220,7 @@ export async function run(argv = process.argv.slice(2), { ui, signal } = {}) {
         const result = await setupServer({ paths: target, name, entry, ui, signal, headers: options.header });
         await atomicJson(target.config, { mcpServers: { ...config.mcpServers, [name]: result.entry } });
         output({ name, tools: result.tools, authentication: result.authentication, restartRequired: true },
-          `Added ${name}: ${result.tools} tools, authentication ${result.authentication}. Run pid daemon restart to apply.`);
+          `Added ${name}: ${result.tools} tools, authentication ${result.authentication}. Run hpi daemon restart to apply.`);
       });
     });
   authenticationOptions(program.command("login <name>").description("Authorize an existing HTTP server with browser OAuth or client credentials"))
@@ -233,7 +233,7 @@ export async function run(argv = process.argv.slice(2), { ui, signal } = {}) {
         const entry = authenticationEntry(name, config.mcpServers[name], options);
         const result = await setupServer({ paths: target, name, entry, login: true, ui, signal });
         await atomicJson(target.config, { mcpServers: { ...config.mcpServers, [name]: result.entry } });
-        output({ name, authentication: result.authentication, restartRequired: true }, `Authorized ${name}. Run pid daemon restart to apply.`);
+        output({ name, authentication: result.authentication, restartRequired: true }, `Authorized ${name}. Run hpi daemon restart to apply.`);
       });
     });
   program.command("list").description("List configured servers without connecting or showing credentials")
@@ -261,7 +261,7 @@ export async function run(argv = process.argv.slice(2), { ui, signal } = {}) {
           const full = join(target.credentials, file);
           await withLock(`${full}.refresh`, () => withLock(full, () => rm(full, { force: true })));
         }
-        output({ name, removed: true, restartRequired: true }, `Removed ${name} and its local credentials. Run pid daemon restart to apply. Provider authorization is not revoked.`);
+        output({ name, removed: true, restartRequired: true }, `Removed ${name} and its local credentials. Run hpi daemon restart to apply. Provider authorization is not revoked.`);
       });
     });
   if (!argv.length) { program.help(); return; }
