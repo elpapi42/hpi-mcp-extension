@@ -123,10 +123,10 @@ test("failed renewal blocks dispatch, preserves credentials, and does not expose
   await store.write(data);
   const before = await readFile(store.file, "utf8");
   f.server.failTokens();
-  await assert.rejects(runtime.extension.tools[0].execute({ value: "never-dispatched" }, {}, {}), (error) => {
-    assert.ok(!error.message.includes("SECRET_"));
-    return error.code === "client_credentials_failed";
-  });
+  const failed = await runtime.extension.tools[0].execute({ value: "never-dispatched" }, {}, {});
+  assert.equal(failed.isError, true);
+  assert.match(failed.structuredOutput.error, /^Server machine: Client-credentials token request failed/);
+  assert.ok(!JSON.stringify(failed).includes("SECRET_"));
   assert.equal(f.server.calls.length, 0);
   assert.equal(await readFile(store.file, "utf8"), before);
   assert.equal(f.server.tokenRequests.length, 2);

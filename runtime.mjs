@@ -8,6 +8,19 @@ import { credentialStore, oauthSettings } from "./auth.mjs";
 import { createClientCredentialsAuth } from "./client-credentials.mjs";
 import { hasAuthorization, locations, McpPluginError, readConfig, resolvedEntry } from "./files.mjs";
 
+/**
+ * What a script gets when an MCP call fails, whether the server answered with an error or the call could not be made.
+ * Codemode resolves the call with it instead of rejecting, so the script goes on and reads `error`.
+ */
+export const MCP_ERROR_OUTPUT = {
+  type: "object",
+  properties: { error: { type: "string", description: "Why the call failed." } },
+  required: ["error"],
+};
+
+/** A failed call as a result: the reason as text for the model and as `{ error }` for scripts. */
+const failedCall = (error) => ({ output: [{ type: "text", text: error }], structuredOutput: { error }, isError: true });
+
 export function connectionError(name, error, phase = "Connection") {
   if (error instanceof McpPluginError) return new McpPluginError(error.code, `Server ${name}: ${error.message}`);
   if (error instanceof McpOAuthAuthorizationRequiredError)
@@ -132,16 +145,24 @@ export async function createExtension({ cwd, signals = false }) {
           // Deferred: the codemode section leaves MCP tools out; scripts still call them and searchTools() finds them.
           tools.push({ name: toolName, description: source.description ?? source.name,
             parameters: normalizeMcpInputSchema(source.inputSchema), callers: ["tools"], replay: "unsafe", deferred: true,
-            structuredOutputSchema: source.outputSchema ?? {},
+            // A declared result may also be the error object; without a declaration any value goes.
+            structuredOutputSchema: source.outputSchema ? { anyOf: [source.outputSchema, MCP_ERROR_OUTPUT] } : {},
             async execute(args, api, context) {
               let result;
               try { result = await connection.call(source.name, args, api, context); }
-              catch (error) { throw connectionError(name, error, "Tool call"); }
+              catch (error) {
+                // Cancellation stays a rejection; a call that could not be made is a failed call the script can read.
+                if (context?.abortSignal?.aborted) throw error;
+                return failedCall(connectionError(name, error, "Tool call").message);
+              }
               const output = (await limitMcpContent(toLlmContent(result))).content;
-              // A structured error value makes codemode resolve the call. MCP isError must reject it instead.
-              const structuredOutput = result.isError ? undefined : result.structuredContent ?? (source.outputSchema ? undefined :
+              if (result.isError) {
+                const text = output.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n").trim();
+                return { ...failedCall(text || `Tool ${source.name} of server ${name} failed.`), output };
+              }
+              const structuredOutput = result.structuredContent ?? (source.outputSchema ? undefined :
                 output.length === 1 && output[0].type === "text" ? output[0].text : output);
-              return { output, ...(structuredOutput !== undefined ? { structuredOutput } : {}), isError: result.isError === true };
+              return { output, ...(structuredOutput !== undefined ? { structuredOutput } : {}), isError: false };
             },
           });
         }

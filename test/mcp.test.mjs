@@ -63,15 +63,22 @@ test("runtime registers every server as codemode-only, keeps structured results,
     assert.equal(tool.deferred, true);
   }
   const tool = (name) => runtime.extension.tools.find((tool) => tool.name === name);
+  // A declared result may also be the error object; an undeclared one may be anything.
+  assert.deepEqual(tool("mcp__a__echo").structuredOutputSchema.anyOf[1].required, ["error"]);
+  assert.deepEqual(tool("mcp__a__echo").structuredOutputSchema.anyOf[0].required, ["value"]);
+  assert.deepEqual(tool("mcp__a__fail").structuredOutputSchema, {});
   const result = await tool("mcp__a__echo").execute({ value: "fictional" }, {}, {});
   assert.deepEqual(result.structuredOutput, { value: "fictional" });
   const progress = [];
   await tool("mcp__a__echo").execute({ value: "progress" }, { output: (text) => progress.push(text) }, {});
   assert.deepEqual(progress, ["Half complete\n"]);
+  // A failed call resolves with { error }, so a codemode script goes on and reads it.
   const failure = await tool("mcp__a__fail").execute({}, {}, {});
   assert.equal(failure.isError, true);
-  assert.equal(failure.structuredOutput, undefined);
-  await assert.rejects(tool("mcp__b__echo").execute({ value: "uncertain" }, {}, {}), (error) => error.code === "mcp_failed");
+  assert.deepEqual(failure.structuredOutput, { error: "A fictional tool failure" });
+  const lost = await tool("mcp__b__echo").execute({ value: "uncertain" }, {}, {});
+  assert.equal(lost.isError, true);
+  assert.match(lost.structuredOutput.error, /^Tool call failed for server b\b/);
   assert.equal(server.calls.filter((call) => call.arguments.value === "uncertain").length, 1);
   const controller = new AbortController();
   const pending = tool("mcp__a__wait").execute({}, {}, { abortSignal: controller.signal });

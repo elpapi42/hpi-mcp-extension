@@ -71,15 +71,19 @@ test("an installed native extension exposes only codemode and streams its nested
   await runtime.send(conversation.id, "try a direct call", { requestId: "native-forbidden", wait: true });
   assert.equal(server.calls.length, 1);
   assert.ok(events.some((event) => event.type === "tool_result" && event.callId === "forbidden" && event.error));
+  // A failed MCP call resolves with { error }: the script reads it and goes on.
   faux.setResponses([
     fauxAssistantMessage(fauxToolCall("codemode", { code:
-      "await tools.mcp__test__fail({}); await tools.mcp__test__echo({value:'must-not-run'});" }, { id: "code-error" }), { stopReason: "toolUse" }),
+      "const failed = await tools.mcp__test__fail({}); text('failed: ' + failed.error); await tools.mcp__test__echo({value:'after-failure'});" }, { id: "code-error" }), { stopReason: "toolUse" }),
     fauxAssistantMessage("The MCP tool failed"),
   ]);
   await runtime.send(conversation.id, "exercise a tool failure", { requestId: "native-error", wait: true });
-  assert.equal(server.calls.length, 2);
-  assert.equal(server.calls.at(-1).name, "fail");
-  assert.ok(events.some((event) => event.type === "tool_result" && event.callId === "code-error" && event.error));
+  assert.equal(server.calls.length, 3);
+  assert.deepEqual(server.calls.slice(-2).map((call) => call.name), ["fail", "echo"]);
+  assert.equal(server.calls.at(-1).arguments.value, "after-failure");
+  const scripted = events.find((event) => event.type === "tool_result" && event.callId === "code-error");
+  assert.ok(scripted && !scripted.error, "the script completed");
+  assert.match(JSON.stringify(scripted), /failed: A fictional tool failure/);
 });
 
 test("after a process crash Durable restores registrations before recovery and does not repeat the interrupted MCP call", { timeout: 20000 }, async (t) => {

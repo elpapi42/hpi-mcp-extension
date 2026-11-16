@@ -148,7 +148,7 @@ Headless Pi imports each extension entry once per process, so this import shares
 
 ## Runtime and recovery
 
-All configured servers connect and register their tools before Durable opens and resumes work. Names use `mcp__<server>__<tool>` with the client's collision and length handling. Results retain structured data and model-readable text/images. MCP error results, cancellation, progress output, and timeouts use native Durable tool behavior.
+All configured servers connect and register their tools before Durable opens and resumes work. Names use `mcp__<server>__<tool>` with the client's collision and length handling. Results retain structured data and model-readable text/images. A tool's declared `outputSchema` reaches codemode scripts as the tool's return type, extended with `{ error }`. A failed call, whether an MCP error result or a call that could not be made, resolves with `{ error: "<reason>" }` as its structured output and is marked as an error, so a codemode script goes on and reads `error` instead of ending. Cancellation still rejects. Progress output and timeouts use native Durable tool behavior.
 
 Connections persist for the daemon lifetime and reconnect before a later call if disconnected. A failed dispatched call is never automatically repeated. The plugin closes clients and local process groups on normal process signals. Abrupt termination relies on the OS service's process-group cleanup. Stopping a harness does not unload its imported module or close these connections. Restart the daemon to unload the extension and apply configuration, credential-mode, code, or tool-catalog changes.
 
