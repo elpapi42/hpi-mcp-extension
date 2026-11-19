@@ -6,16 +6,13 @@ import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
-import { Runtime } from "../../../packages/sdk/dist/daemon/harness.js";
-import { Activities } from "../../../packages/sdk/dist/daemon/activities.js";
+import { Activities, createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, getCurrentTools, Runtime } from "./sdk.mjs";
 import { mcpServer } from "./fixtures/http.mjs";
 
 async function install(cwd, url) {
   const folder = join(cwd, ".hpi", "extensions", "mcp");
   const source = fileURLToPath(new URL("../", import.meta.url));
-  await cp(source, folder, { recursive: true, filter: (path) => !path.includes("node_modules") && !path.includes("/test") });
+  await cp(source, folder, { recursive: true, filter: (path) => !path.includes("node_modules") && !path.includes("/test") && !path.includes("/.git") });
   await symlink(join(source, "node_modules"), join(folder, "node_modules"));
   const codemode = join(cwd, ".hpi", "extensions", "codemode");
   await mkdir(codemode, { recursive: true });
@@ -93,7 +90,7 @@ test("after a process crash Durable restores registrations before recovery and d
   await install(cwd, server.url);
   const worker = fileURLToPath(new URL("./fixtures/durable-worker.mjs", import.meta.url));
   const env = { ...process.env, XDG_DATA_HOME: join(cwd, "private") };
-  const child = spawn(process.execPath, [worker, cwd, "first"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [...process.execArgv, worker, cwd, "first"], { env, stdio: ["ignore", "pipe", "pipe"] });
   let errorOutput = "";
   child.stderr.on("data", (chunk) => { errorOutput += chunk; });
   const exited = new Promise((done) => child.once("exit", done));
@@ -106,7 +103,7 @@ test("after a process crash Durable restores registrations before recovery and d
   });
   child.kill("SIGKILL");
   await exited;
-  const recovered = await promisify(execFile)(process.execPath, [worker, cwd, "recover"], { env, timeout: 10000 });
+  const recovered = await promisify(execFile)(process.execPath, [...process.execArgv, worker, cwd, "recover"], { env, timeout: 10000 });
   assert.ok(recovered.stdout.split("\n").filter(Boolean).map(JSON.parse).some((item) => item.settlement === "done"));
   assert.equal(server.calls.filter((call) => call.name === "wait").length, 1);
 });

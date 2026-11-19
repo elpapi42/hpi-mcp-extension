@@ -6,7 +6,7 @@
   "description": "Standalone Pi Durable MCP extension with codemode-only tools",
   "engines": { "node": ">=22.19.0" },
   "pi": { "extensions": ["./index.mjs"] },
-  "scripts": { "test": "node --test test/*.test.mjs" },
+  "scripts": { "test": "node --experimental-import-meta-resolve --test test/*.test.mjs" },
   "dependencies": {
     "@earendil-works/pi-mcp": "1.5.2",
     "@inquirer/prompts": "7.10.1",

@@ -156,11 +156,13 @@ Streamable HTTP, including loopback URLs, and stdio are supported. Legacy SSE-on
 
 ## Validation
 
-From the Headless Pi repository:
+This folder is its own Git repository. From it:
 
 ```bash
-npm --prefix extensions/mcp ci --ignore-scripts
-npm run test:mcp
+npm ci --ignore-scripts
+npm test
 ```
+
+Two tests run the extension inside Headless Pi. They take the SDK from the one installed on the machine (`~/.local/lib/node_modules/@elpapi42/headless-pi-sdk`), or from the built SDK package folder that `HPI_SDK` names.
 
 Tests use local fictional HTTP/OAuth and stdio servers. They cover configuration and credential boundaries, automatic and pre-registered OAuth clients, PKCE, rotating refresh tokens and client-credentials renewal across processes, real terminal login and hidden secret input, real codemode execution and streamed nested activity, and crash recovery without repeating an interrupted external call. They do not authorize real provider accounts.

@@ -1,6 +1,5 @@
 import { join } from "node:path";
-import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { Runtime } from "../../../../packages/sdk/dist/daemon/harness.js";
+import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, Runtime } from "../sdk.mjs";
 
 const [cwd, mode] = process.argv.slice(2);
 const models = createModels();
