@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { credentialStore } from "../auth.mjs";
 import { atomicJson, locations, readConfig, resolvedEntry } from "../files.mjs";
 import { setupServer } from "../manage.mjs";
-import { createExtension } from "../runtime.mjs";
+import { createExtension, MCP_OUTPUT_MAX_BYTES } from "../runtime.mjs";
 import { mcpServer } from "./fixtures/http.mjs";
 
 const exec = promisify(execFile);
@@ -37,7 +37,7 @@ test("add, list, remove: public HTTP setup persists only after success and requi
   const p = await project(t);
   const server = await mcpServer(); t.after(() => server.close());
   const added = JSON.parse((await p.run("add", "unknown-server", server.url)).stdout);
-  assert.deepEqual(added, { name: "unknown-server", tools: 3, authentication: "none", restartRequired: true });
+  assert.deepEqual(added, { name: "unknown-server", tools: 4, authentication: "none", restartRequired: true });
   assert.deepEqual(await readConfig(p.paths.config), { mcpServers: { "unknown-server": { url: server.url } } });
   assert.equal((await stat(p.paths.config)).mode & 0o777, 0o600);
   assert.equal(JSON.parse((await p.run("list")).stdout)[0].name, "unknown-server");
@@ -56,7 +56,7 @@ test("runtime registers every server as codemode-only, keeps structured results,
   await p.write({ a: { url: server.url }, b: { url: `${server.base}/disconnect` } });
   const runtime = await createExtension({ cwd: p.cwd }); t.after(() => runtime.close());
   assert.equal(runtime.extension.name, "mcp");
-  assert.equal(runtime.extension.tools.length, 6);
+  assert.equal(runtime.extension.tools.length, 8);
   for (const tool of runtime.extension.tools) {
     assert.deepEqual(tool.callers, ["tools"]);
     assert.equal(tool.replay, "unsafe");
@@ -76,6 +76,14 @@ test("runtime registers every server as codemode-only, keeps structured results,
   const failure = await tool("mcp__a__fail").execute({}, {}, {});
   assert.equal(failure.isError, true);
   assert.deepEqual(failure.structuredOutput, { error: "A fictional tool failure" });
+  // Text up to 1 MB reaches a script whole; longer text keeps its start and its end around a marker.
+  const whole = await tool("mcp__a__text").execute({ bytes: 600_000 }, {}, {});
+  assert.equal(whole.structuredOutput, "é".repeat(300_000));
+  assert.deepEqual(whole.output, [{ type: "text", text: "é".repeat(300_000) }]);
+  const cut = await tool("mcp__a__text").execute({ bytes: MCP_OUTPUT_MAX_BYTES + 1000 }, {}, {});
+  assert.equal(cut.structuredOutput, cut.output[0].text);
+  assert.match(cut.structuredOutput, /^Warning: truncated output \(original size: 1049576 bytes, limit: 1048576 bytes\)\nTotal output lines: 1\n\né+…500 chars truncated…é+$/);
+  assert.equal(Buffer.byteLength(cut.structuredOutput.split("\n\n")[1]) - Buffer.byteLength("…500 chars truncated…"), MCP_OUTPUT_MAX_BYTES);
   const lost = await tool("mcp__b__echo").execute({ value: "uncertain" }, {}, {});
   assert.equal(lost.isError, true);
   assert.match(lost.structuredOutput.error, /^Tool call failed for server b\b/);
@@ -99,12 +107,12 @@ test("the mcp section names each server's prefix, tool count, and description; n
     { name: "plain", prefix: "mcp__plain__", description: "fixture" },
   ]);
   for (const namespace of runtime.namespaces)
-    assert.equal(runtime.extension.tools.filter((tool) => tool.name.startsWith(namespace.prefix)).length, 3);
+    assert.equal(runtime.extension.tools.filter((tool) => tool.name.startsWith(namespace.prefix)).length, 4);
   const [section] = runtime.extension.sections;
   assert.equal(section.key, "mcp");
   const text = section.render();
   assert.match(text, /^These MCP servers are connected\./);
-  assert.ok(text.includes("- `my-server` (`mcp__my_server__`, 3 tools): Fixture tools for tests. Main tools: echo.\n- `plain` (`mcp__plain__`, 3 tools): fixture"));
+  assert.ok(text.includes("- `my-server` (`mcp__my_server__`, 4 tools): Fixture tools for tests. Main tools: echo.\n- `plain` (`mcp__plain__`, 4 tools): fixture"));
   assert.match(text, /describeNamespace\("<server>"\)/);
   assert.ok(!text.includes("Prefer echo"), "server instructions stay out of the section");
   await p.write({});

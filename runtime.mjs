@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import {
-  createMcpToolName, limitMcpContent, McpClient, McpHttpError, mcpNamespace,
+  createMcpToolName, McpClient, McpHttpError, mcpNamespace,
   normalizeMcpInputSchema, StdioTransport, StreamableHttpTransport, toLlmContent,
 } from "@earendil-works/pi-mcp";
 import { createMcpAuthProvider, McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
@@ -17,6 +17,37 @@ export const MCP_ERROR_OUTPUT = {
   properties: { error: { type: "string", description: "Why the call failed." } },
   required: ["error"],
 };
+
+/**
+ * The most text one MCP result keeps. A script gets the result as its value, so the limit is far above what a model
+ * should read: codemode limits what a script returns to the model. Beyond the limit the text keeps its start and its
+ * end, and the middle is replaced by a marker.
+ */
+export const MCP_OUTPUT_MAX_BYTES = 1024 * 1024;
+
+/**
+ * Keep the text of a result within `maxBytes`. Longer text becomes one text block: a warning, then the start and the
+ * end, half of the limit each, around `…N chars truncated…`. It cuts only between characters. Images follow the text.
+ * Content within the limit is returned as it is.
+ */
+export function limitContent(content, maxBytes = MCP_OUTPUT_MAX_BYTES) {
+  const text = content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.length <= maxBytes) return content;
+  // Continuation bytes (10xxxxxx) do not start a character.
+  const starts = (index) => index >= bytes.length || (bytes[index] & 0xc0) !== 0x80;
+  let headEnd = Math.floor(maxBytes / 2);
+  while (headEnd > 0 && !starts(headEnd)) headEnd--;
+  let tailStart = bytes.length - (maxBytes - Math.floor(maxBytes / 2));
+  while (tailStart < bytes.length && !starts(tailStart)) tailStart++;
+  const removed = Array.from(bytes.subarray(headEnd, tailStart).toString("utf8")).length;
+  const lines = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+  const kept = `${bytes.subarray(0, headEnd).toString("utf8")}…${removed} chars truncated…${bytes.subarray(tailStart).toString("utf8")}`;
+  return [
+    { type: "text", text: `Warning: truncated output (original size: ${bytes.length} bytes, limit: ${maxBytes} bytes)\nTotal output lines: ${lines}\n\n${kept}` },
+    ...content.filter((block) => block.type === "image"),
+  ];
+}
 
 /** A failed call as a result: the reason as text for the model and as `{ error }` for scripts. */
 const failedCall = (error) => ({ output: [{ type: "text", text: error }], structuredOutput: { error }, isError: true });
@@ -155,7 +186,7 @@ export async function createExtension({ cwd, signals = false }) {
                 if (context?.abortSignal?.aborted) throw error;
                 return failedCall(connectionError(name, error, "Tool call").message);
               }
-              const output = (await limitMcpContent(toLlmContent(result))).content;
+              const output = limitContent(toLlmContent(result));
               if (result.isError) {
                 const text = output.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n").trim();
                 return { ...failedCall(text || `Tool ${source.name} of server ${name} failed.`), output };

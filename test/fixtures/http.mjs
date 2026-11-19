@@ -106,11 +106,13 @@ export async function mcpServer({ instructions, oauth = false, registration = tr
           outputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] } },
         { name: "fail", inputSchema: { type: "object" } },
         { name: "wait", inputSchema: { type: "object" } },
+        { name: "text", description: "Return text of a size", inputSchema: { type: "object", properties: { bytes: { type: "number" } }, required: ["bytes"] } },
       ] });
       if (message.method === "tools/call") {
         calls.push(message.params);
         if (url.pathname === "/disconnect") return req.socket.destroy();
         if (message.params.name === "wait") return;
+        if (message.params.name === "text") return reply({ content: [{ type: "text", text: "é".repeat(message.params.arguments.bytes / 2) }] });
         if (message.params.name === "fail") return reply({ content: [{ type: "text", text: "A fictional tool failure" }], isError: true });
         if (url.pathname === "/broken") return json(500, { secret: "SECRET_SERVER_BODY_MUST_NOT_PRINT" });
         if (message.params.arguments?.value === "progress") {
