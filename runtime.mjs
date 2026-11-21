@@ -149,7 +149,7 @@ export function serversSection(servers) {
   return [
     "These MCP servers are connected. Their tools are not listed in the codemode section; each tool's name starts with its server's prefix.",
     lines.join("\n"),
-    "Before using a server, read its guidance and tool list with `describeNamespace(\"<server>\")`. Find tools with `searchTools(\"<words>\", { namespace: \"<server>\" })`, and check a tool's parameters with `describeTool(\"<name>\")` before calling it.",
+    "A tool's full name is its server's prefix followed by the tool's name: `mcp__<server>__<tool>`. For tools not named above, use `searchTools(\"<server> <words>\")`, or filter `ALL_TOOLS` on the server's prefix to list them all. Check a tool's parameters with `describeTool(\"<full name>\")` before calling it.",
   ].join("\n\n");
 }
 
@@ -199,9 +199,8 @@ export async function createExtension({ cwd, signals = false }) {
         }
         const info = connection.client?.serverInfo;
         const configured = typeof mcpServers[name].description === "string" ? mcpServers[name].description.trim() : "";
-        const instructions = connection.client?.instructions?.trim();
         servers.push({ name, prefix: `${mcpNamespace(name)}__`, tools: tools.length - first,
-          description: configured || info?.title || info?.name || name, ...(instructions ? { instructions } : {}) });
+          description: configured || info?.title || info?.name || name });
       } catch (error) { throw connectionError(name, error, "Tool discovery"); }
     }
   } catch (error) { await close(); throw error; }
@@ -211,8 +210,5 @@ export async function createExtension({ cwd, signals = false }) {
     process.once("SIGINT", shutdown);
   }
   const section = serversSection(servers);
-  // Codemode namespaces, one per server, carrying the server's own instructions for describeNamespace() and searchTools().
-  const namespaces = servers.map(({ name, prefix, description, instructions }) =>
-    ({ name, prefix, description, ...(instructions ? { instructions } : {}) }));
-  return { extension: { name: "mcp", tools, sections: section ? [{ key: "mcp", render: () => section }] : [] }, namespaces, close };
+  return { extension: { name: "mcp", tools, sections: section ? [{ key: "mcp", render: () => section }] : [] }, close };
 }

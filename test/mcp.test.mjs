@@ -96,28 +96,29 @@ test("runtime registers every server as codemode-only, keeps structured results,
   assert.equal(runtime.extension.tools[0].name, "mcp__a__echo");
 });
 
-test("the mcp section names each server's prefix, tool count, and description; namespaces carry the server's instructions", async (t) => {
+test("the mcp section names each server's prefix, tool count, and description, and says how to find tools", async (t) => {
   const p = await project(t);
   const guided = await mcpServer({ instructions: "  Prefer echo for round trips.  " }); t.after(() => guided.close());
   const plain = await mcpServer(); t.after(() => plain.close());
   await p.write({ "my-server": { url: guided.url, description: " Fixture tools for tests. Main tools: echo. " }, plain: { url: plain.url } });
   const runtime = await createExtension({ cwd: p.cwd }); t.after(() => runtime.close());
-  assert.deepEqual(runtime.namespaces, [
-    { name: "my-server", prefix: "mcp__my_server__", description: "Fixture tools for tests. Main tools: echo.", instructions: "Prefer echo for round trips." },
-    { name: "plain", prefix: "mcp__plain__", description: "fixture" },
-  ]);
-  for (const namespace of runtime.namespaces)
-    assert.equal(runtime.extension.tools.filter((tool) => tool.name.startsWith(namespace.prefix)).length, 4);
+  assert.equal(runtime.namespaces, undefined, "no codemode namespaces: Pi Durable 1.6.0 takes one per extension");
+  assert.equal(runtime.extension.namespace, undefined);
+  for (const prefix of ["mcp__my_server__", "mcp__plain__"])
+    assert.equal(runtime.extension.tools.filter((tool) => tool.name.startsWith(prefix)).length, 4);
+  assert.ok(runtime.extension.tools.every((tool) => tool.deferred === true), "deferred tools stay out of the codemode section");
   const [section] = runtime.extension.sections;
   assert.equal(section.key, "mcp");
   const text = section.render();
   assert.match(text, /^These MCP servers are connected\./);
   assert.ok(text.includes("- `my-server` (`mcp__my_server__`, 4 tools): Fixture tools for tests. Main tools: echo.\n- `plain` (`mcp__plain__`, 4 tools): fixture"));
-  assert.match(text, /describeNamespace\("<server>"\)/);
+  assert.ok(text.includes("`mcp__<server>__<tool>`"));
+  assert.ok(text.includes('`searchTools("<server> <words>")`') && text.includes("`ALL_TOOLS`") && text.includes('`describeTool("<full name>")`'));
+  assert.ok(!text.includes("describeNamespace") && !text.includes("namespace:"), "nothing points at namespaces");
   assert.ok(!text.includes("Prefer echo"), "server instructions stay out of the section");
   await p.write({});
   const empty = await createExtension({ cwd: p.cwd }); t.after(() => empty.close());
-  assert.deepEqual([empty.extension.sections, empty.namespaces], [[], []]);
+  assert.deepEqual(empty.extension.sections, []);
 });
 
 test("stdio starts in the workspace, passes environment references, and closes child processes", async (t) => {
