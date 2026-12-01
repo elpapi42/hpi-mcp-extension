@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
 export async function mcpServer({ instructions, oauth = false, registration = true, tokenError = false, clientCredentials = false,
-  clientId = "fixture-client", clientSecret = "SECRET_CLIENT", tokenLifetime = 3600, tokenRedirect, tokenData, tokenDelay = 0 } = {}) {
+  clientId = "fixture-client", clientSecret = "SECRET_CLIENT", tokenLifetime = 3600, tokenRedirect, tokenData, tokenDelay = 0, sessions = false } = {}) {
   const calls = [];
+  // With `sessions`, initialize opens a session and every later request must carry it; expireSessions() forgets them all.
+  const liveSessions = new Set();
+  let sessionCount = 0;
   const requests = [];
   const registrations = [];
   const grants = new Map();
@@ -97,6 +100,10 @@ export async function mcpServer({ instructions, oauth = false, registration = tr
         res.setHeader("WWW-Authenticate", `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="read"`);
         return json(401, {});
       }
+      if (sessions && message.method === "initialize") {
+        res.setHeader("mcp-session-id", `session-${++sessionCount}`);
+        liveSessions.add(`session-${sessionCount}`);
+      } else if (sessions && !liveSessions.has(req.headers["mcp-session-id"])) return json(404, { error: "Session not found" });
       if (message.id === undefined) { res.writeHead(202); return res.end(); }
       const reply = (result) => json(200, { jsonrpc: "2.0", id: message.id, result });
       if (message.method === "initialize") return reply({ protocolVersion: message.params.protocolVersion,
@@ -132,6 +139,8 @@ export async function mcpServer({ instructions, oauth = false, registration = tr
   base = `http://127.0.0.1:${server.address().port}`;
   return {
     base, url: `${base}/mcp`, calls, requests, registrations, tokenRequests,
+    expireSessions() { liveSessions.clear(); },
+    get sessions() { return sessionCount; },
     invalidateToken() { rejected.add(`Bearer SECRET_ACCESS_${issued}`); },
     failTokens(value = true) { tokenFailure = value; },
     get refreshed() { return refreshed; },

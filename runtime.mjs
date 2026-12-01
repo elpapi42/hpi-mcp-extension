@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import {
-  createMcpToolName, McpClient, McpHttpError, mcpNamespace,
+  createMcpToolName, McpClient, McpHttpError, McpSessionExpiredError, mcpNamespace,
   normalizeMcpInputSchema, StdioTransport, StreamableHttpTransport, toLlmContent,
 } from "@earendil-works/pi-mcp";
 import { createMcpAuthProvider, McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
@@ -122,15 +122,34 @@ export class Connection {
     }
   }
 
-  async tools(signal) { signal?.throwIfAborted(); return (await this.get()).listTools({ signal }); }
+  /**
+   * Runs a request on the current client. When the server has forgotten the session (HTTP 404 to a request that carried
+   * its session id), MCP requires a new session: the stale client is dropped, a new one initializes, and the request is
+   * sent once more. The server refused the first one before running it, so sending it again does not repeat any effect.
+   */
+  async withSession(signal, request) {
+    const client = await this.get();
+    signal?.throwIfAborted();
+    try {
+      return await request(client);
+    } catch (error) {
+      if (!(error instanceof McpSessionExpiredError) || this.closed) throw error;
+      if (this.client === client) this.client = undefined;
+      await client.close().catch(() => {});
+      const fresh = await this.get();
+      signal?.throwIfAborted();
+      return request(fresh);
+    }
+  }
+
+  async tools(signal) { signal?.throwIfAborted(); return this.withSession(signal, (client) => client.listTools({ signal })); }
 
   async call(name, args, api, context = {}) {
     context.abortSignal?.throwIfAborted();
-    const client = await this.get();
-    context.abortSignal?.throwIfAborted();
-    // Never retry a dispatched tools/call: a lost reply does not prove that the external effect failed.
-    return client.callTool(name, args, { signal: context.abortSignal,
-      onProgress: (progress) => api.output?.(`${progress.message ?? `Progress: ${progress.progress}${progress.total === undefined ? "" : `/${progress.total}`}`}\n`) });
+    // Never retry a dispatched tools/call: a lost reply does not prove that the external effect failed. The one
+    // exception is an expired session, which the server rejects before it runs the call (see withSession).
+    return this.withSession(context.abortSignal, (client) => client.callTool(name, args, { signal: context.abortSignal,
+      onProgress: (progress) => api.output?.(`${progress.message ?? `Progress: ${progress.progress}${progress.total === undefined ? "" : `/${progress.total}`}`}\n`) }));
   }
 
   async close() {

@@ -96,6 +96,27 @@ test("runtime registers every server as codemode-only, keeps structured results,
   assert.equal(runtime.extension.tools[0].name, "mcp__a__echo");
 });
 
+test("an expired session is replaced by a new one, and the call that met it runs once, on the new session", async (t) => {
+  const p = await project(t);
+  const server = await mcpServer({ sessions: true }); t.after(() => server.close());
+  await p.write({ a: { url: server.url }, b: { url: `${server.base}/broken` } });
+  const runtime = await createExtension({ cwd: p.cwd }); t.after(() => runtime.close());
+  const tool = (name) => runtime.extension.tools.find((tool) => tool.name === name);
+  assert.deepEqual((await tool("mcp__a__echo").execute({ value: "first" }, {}, {})).structuredOutput, { value: "first" });
+  const opened = server.sessions;
+  server.expireSessions();
+  const result = await tool("mcp__a__echo").execute({ value: "after expiry" }, {}, {});
+  assert.deepEqual(result.structuredOutput, { value: "after expiry" });
+  assert.equal(server.sessions, opened + 1, "one new session");
+  assert.equal(server.calls.filter((call) => call.arguments.value === "after expiry").length, 1, "the server ran the call once");
+  assert.deepEqual((await tool("mcp__a__echo").execute({ value: "next" }, {}, {})).structuredOutput, { value: "next" });
+  assert.equal(server.sessions, opened + 1, "later calls keep the new session");
+  // Any other failure is still not retried.
+  const broken = await tool("mcp__b__echo").execute({ value: "once" }, {}, {});
+  assert.equal(broken.isError, true);
+  assert.equal(server.calls.filter((call) => call.arguments.value === "once").length, 1);
+});
+
 test("the mcp section names each server's prefix, tool count, and description, and says how to find tools", async (t) => {
   const p = await project(t);
   const guided = await mcpServer({ instructions: "  Prefer echo for round trips.  " }); t.after(() => guided.close());
