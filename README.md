@@ -1,6 +1,6 @@
 # MCP extension
 
-A standalone Pi Durable extension named `mcp`, backed by `@earendil-works/pi-mcp` 1.5.2. Every tool has `callers: ["tools"]`, `replay: "unsafe"`, and `deferred: true`. Enable codemode in conversations that use MCP tools. Headless Pi has no dependency on this package and no MCP-specific SDK, CLI, or lifecycle API.
+A standalone Pi Durable extension named `mcp`, backed by `@earendil-works/pi-mcp` 1.8.0. Every tool has `callers: ["tools"]`, `replay: "unsafe"`, and `deferred: true`. Enable codemode in conversations that use MCP tools. Headless Pi has no dependency on this package and no MCP-specific SDK, CLI, or lifecycle API.
 
 ## Installation
 
